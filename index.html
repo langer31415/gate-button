@@ -7,8 +7,8 @@
 <meta name="referrer" content="no-referrer">
 <title>Gate</title>
 <style>
-  html, body { height: 100%; margin: 0; }
-  body { font-family: -apple-system, "Segoe UI", Roboto, sans-serif; background: #111; color: #eee;
+  html { height: 100%; } body { margin: 0; }
+  body { padding: 24px 0; box-sizing: border-box; min-height: 100%; font-family: -apple-system, "Segoe UI", Roboto, sans-serif; background: #111; color: #eee;
          display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 28px; }
   #btn { width: 72vmin; height: 72vmin; max-width: 340px; max-height: 340px; border-radius: 50%; border: 0;
          background: radial-gradient(circle at 35% 30%, #ff6b6b, #d00000 60%, #8a0000);
@@ -20,6 +20,19 @@
   #dot { font-size: 14px; color: #999; }
   .ok { color: #4cd17a; } .bad { color: #ff7b7b; }
   .note { font-size: 13px; color: #888; max-width: 320px; text-align: center; line-height: 1.4; }
+  #setLink { background: none; border: 0; color: #777; font-size: 14px; text-decoration: underline; cursor: pointer; }
+  #panel { display: none; width: min(92vw, 360px); background: #1c1c1c; border: 1px solid #333; border-radius: 14px; padding: 16px 18px; box-sizing: border-box; }
+  #panel h2 { margin: 0 0 12px; font-size: 18px; }
+  #panel label { display: block; margin: 14px 0 4px; font-size: 14px; color: #bbb; }
+  #panel label b { color: #fff; float: right; }
+  #panel input[type=range] { width: 100%; }
+  #panel input[type=password] { width: 100%; box-sizing: border-box; font-size: 22px; padding: 10px; border-radius: 8px; border: 1px solid #444; background: #111; color: #fff; letter-spacing: 6px; text-align: center; }
+  .row { display: flex; gap: 8px; margin-top: 16px; flex-wrap: wrap; }
+  .row button, #unlock { flex: 1; padding: 12px 8px; font-size: 15px; border-radius: 8px; border: 0; cursor: pointer; background: #333; color: #fff; }
+  #unlock { width: 100%; margin-top: 10px; }
+  #saveBtn { background: #1f7a3f; }
+  #pmsg { min-height: 20px; margin-top: 12px; font-size: 14px; text-align: center; }
+  .hint { font-size: 12px; color: #888; margin-top: 4px; }
 </style>
 </head>
 <body>
@@ -27,6 +40,33 @@
   <button id="btn" disabled>OPEN</button>
   <div id="msg" role="status"></div>
   <div class="note">Only press when you can see the gate and nobody is in its way.</div>
+  <button id="setLink" type="button">Settings</button>
+  <div id="panel">
+    <div id="lockBox">
+      <h2>Settings</h2>
+      <input id="code" type="password" inputmode="numeric" autocomplete="off" maxlength="8" placeholder="Code">
+      <button id="unlock" type="button">Unlock</button>
+    </div>
+    <div id="cfgBox" style="display:none">
+      <h2>Arm positions</h2>
+      <label>Rest (arm up) <b id="rv"></b></label>
+      <input id="rest" type="range" min="0" max="180" step="1">
+      <label>Press (arm down) <b id="pv"></b></label>
+      <input id="press" type="range" min="0" max="180" step="1">
+      <div class="hint">Moving a slider moves the arm there live, so you can see it.</div>
+      <label>Hold time <b id="hv"></b></label>
+      <input id="hold" type="range" min="100" max="2000" step="50">
+      <div class="row">
+        <button id="testBtn" type="button">Test press</button>
+        <button id="saveBtn" type="button">Save</button>
+      </div>
+      <div class="row">
+        <button id="resetBtn" type="button">Reset to defaults</button>
+        <button id="lockBtn" type="button">Lock</button>
+      </div>
+    </div>
+    <div id="pmsg"></div>
+  </div>
 
 <script type="module">
   // The private channel is in the link after the # (it is never sent to GitHub's servers).
@@ -51,6 +91,7 @@
         const m = payload.toString();
         if (m === 'online')  { dot.textContent = '● Gate online';  dot.className = 'ok'; }
         if (m === 'offline') { dot.textContent = '● Gate offline'; dot.className = 'bad'; }
+        if (m.startsWith('cfg ')) onCfg(m.slice(4));
         if (waiting && (m === 'pressed' || m === 'cooldown')) {
           clearTimeout(waiting); waiting = null;
           say(m === 'pressed' ? 'Gate pressed ✓' : 'Just pressed, wait a few seconds.', m === 'pressed');
@@ -63,6 +104,53 @@
         client.publish(channel, 'press', { qos: 1 });
         waiting = setTimeout(() => { waiting = null; say("No reply from the gate. Is it powered and online?", false); btn.disabled = false; }, 8000);
       };
+
+      // ---------- settings (the board checks the code) ----------
+      const $ = id => document.getElementById(id);
+      const panel = $('panel'), pmsg = $('pmsg');
+      const rest = $('rest'), press = $('press'), hold = $('hold');
+      let code = '', cfgWait = null;
+      const psay = (t, good) => { pmsg.textContent = t; pmsg.className = good === undefined ? '' : (good ? 'ok' : 'bad'); };
+      const show = () => { $('rv').textContent = rest.value + '°'; $('pv').textContent = press.value + '°'; $('hv').textContent = (hold.value / 1000).toFixed(2) + ' s'; };
+      const send = cmd => {
+        client.publish(channel, 'cfg ' + code + ' ' + cmd, { qos: 1 });
+        clearTimeout(cfgWait);
+        cfgWait = setTimeout(() => psay('No reply from the gate. Is it online?', false), 8000);
+      };
+      function onCfg(m) {
+        if (!code) return;
+        clearTimeout(cfgWait);
+        const [kind, ...rest_] = m.split(' ');
+        if (kind === 'values') {
+          const [r, p, h] = rest_.map(Number);
+          rest.value = r; press.value = p; hold.value = h; show();
+          $('lockBox').style.display = 'none'; $('cfgBox').style.display = 'block';
+          if (!pmsg.textContent) psay('Unlocked', true);
+        }
+        else if (kind === 'badcode') { code = ''; psay('Wrong code', false); }
+        else if (kind === 'locked')  { code = ''; psay('Too many wrong codes. Try again in 10 minutes.', false); }
+        else if (kind === 'saved')   psay('Saved ✓', true);
+        else if (kind === 'tested')  psay('Test press done', true);
+        else if (kind === 'cooldown') psay('Just pressed, wait a few seconds.', false);
+        else if (kind === 'moved')   psay('Arm at ' + rest_[0] + '°');
+        else if (kind === 'error')   psay(rest_.join(' '), false);
+      }
+      $('setLink').onclick = () => { panel.style.display = panel.style.display === 'block' ? 'none' : 'block'; };
+      $('unlock').onclick = () => {
+        const c = $('code').value.trim();
+        if (!/^\d{1,8}$/.test(c)) { psay('Enter the code', false); return; }
+        code = c; psay('Checking…'); send('get');
+      };
+      $('code').addEventListener('keydown', e => { if (e.key === 'Enter') $('unlock').click(); });
+      for (const el of [rest, press]) {
+        el.oninput = show;
+        el.onchange = () => send('move ' + el.value);
+      }
+      hold.oninput = show;
+      $('testBtn').onclick = () => { psay('Testing…'); send(`test ${rest.value} ${press.value} ${hold.value}`); };
+      $('saveBtn').onclick = () => { psay('Saving…'); send(`save ${rest.value} ${press.value} ${hold.value}`); };
+      $('resetBtn').onclick = () => { if (confirm('Reset to 115° / 69° / 0.4 s?')) { psay('Resetting…'); send('reset'); } };
+      $('lockBtn').onclick = () => { code = ''; $('code').value = ''; $('cfgBox').style.display = 'none'; $('lockBox').style.display = 'block'; psay(''); };
     } catch (e) {
       dot.textContent = '';
       say('Could not load. Check your signal and refresh.', false);
