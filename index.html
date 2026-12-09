@@ -125,7 +125,7 @@
           const [r, p, h] = rest_.map(Number);
           rest.value = r; press.value = p; hold.value = h; show();
           $('lockBox').style.display = 'none'; $('cfgBox').style.display = 'block';
-          if (!pmsg.textContent) psay('Unlocked', true);
+          if (!pmsg.textContent || pmsg.textContent === 'Checking…') psay('Unlocked', true);
         }
         else if (kind === 'badcode') { code = ''; psay('Wrong code', false); }
         else if (kind === 'locked')  { code = ''; psay('Too many wrong codes. Try again in 10 minutes.', false); }
