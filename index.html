@@ -1,0 +1,73 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<meta name="referrer" content="no-referrer">
+<title>Gate</title>
+<style>
+  html, body { height: 100%; margin: 0; }
+  body { font-family: -apple-system, "Segoe UI", Roboto, sans-serif; background: #111; color: #eee;
+         display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 28px; }
+  #btn { width: 72vmin; height: 72vmin; max-width: 340px; max-height: 340px; border-radius: 50%; border: 0;
+         background: radial-gradient(circle at 35% 30%, #ff6b6b, #d00000 60%, #8a0000);
+         box-shadow: 0 12px 0 #5c0000, 0 18px 40px rgba(0,0,0,.6); color: #fff; font-size: 40px; font-weight: 800;
+         letter-spacing: 2px; cursor: pointer; -webkit-tap-highlight-color: transparent; transition: transform .08s, box-shadow .08s; }
+  #btn:active { transform: translateY(8px); box-shadow: 0 4px 0 #5c0000, 0 8px 20px rgba(0,0,0,.6); }
+  #btn:disabled { filter: grayscale(.7) brightness(.7); cursor: default; }
+  #msg { min-height: 26px; font-size: 18px; text-align: center; padding: 0 20px; }
+  #dot { font-size: 14px; color: #999; }
+  .ok { color: #4cd17a; } .bad { color: #ff7b7b; }
+  .note { font-size: 13px; color: #888; max-width: 320px; text-align: center; line-height: 1.4; }
+</style>
+</head>
+<body>
+  <div id="dot">Connecting…</div>
+  <button id="btn" disabled>OPEN</button>
+  <div id="msg" role="status"></div>
+  <div class="note">Only press when you can see the gate and nobody is in its way.</div>
+
+<script type="module">
+  // The private channel is in the link after the # (it is never sent to GitHub's servers).
+  const key = location.hash.replace(/^#/, '').trim();
+  const btn = document.getElementById('btn'), msg = document.getElementById('msg'), dot = document.getElementById('dot');
+  const say = (t, good) => { msg.textContent = t; msg.className = good === undefined ? '' : (good ? 'ok' : 'bad'); };
+
+  if (!/^[0-9a-f]{32}$/.test(key)) {
+    dot.textContent = '';
+    say('This link is incomplete. Ask for the full gate link.', false);
+  } else {
+    const channel = 'gp2/' + key, statusTopic = channel + '/status';
+    let waiting = null;
+    try {
+      const mod = await import('https://cdn.jsdelivr.net/npm/mqtt@5/dist/mqtt.esm.js');
+      const mqtt = mod.default || mod;
+      const client = mqtt.connect('wss://broker.hivemq.com:8884/mqtt', { reconnectPeriod: 3000, connectTimeout: 10000 });
+
+      client.on('connect', () => { client.subscribe(statusTopic); btn.disabled = false; if (dot.textContent === 'Connecting…') dot.textContent = 'Checking gate…'; });
+      client.on('offline', () => { dot.textContent = 'No connection, retrying…'; dot.className = 'bad'; });
+      client.on('message', (topic, payload) => {
+        const m = payload.toString();
+        if (m === 'online')  { dot.textContent = '● Gate online';  dot.className = 'ok'; }
+        if (m === 'offline') { dot.textContent = '● Gate offline'; dot.className = 'bad'; }
+        if (waiting && (m === 'pressed' || m === 'cooldown')) {
+          clearTimeout(waiting); waiting = null;
+          say(m === 'pressed' ? 'Gate pressed ✓' : 'Just pressed, wait a few seconds.', m === 'pressed');
+          setTimeout(() => { btn.disabled = false; }, 3000);
+        }
+      });
+
+      btn.onclick = () => {
+        btn.disabled = true; say('Pressing…');
+        client.publish(channel, 'press', { qos: 1 });
+        waiting = setTimeout(() => { waiting = null; say("No reply from the gate. Is it powered and online?", false); btn.disabled = false; }, 8000);
+      };
+    } catch (e) {
+      dot.textContent = '';
+      say('Could not load. Check your signal and refresh.', false);
+    }
+  }
+</script>
+</body>
+</html>
