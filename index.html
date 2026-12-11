@@ -33,6 +33,12 @@
   #saveBtn { background: #1f7a3f; }
   #pmsg { min-height: 20px; margin-top: 12px; font-size: 14px; text-align: center; }
   .hint { font-size: 12px; color: #888; margin-top: 4px; }
+  #panel h3 { margin: 22px 0 6px; font-size: 16px; border-top: 1px solid #333; padding-top: 16px; }
+  #panel select, #panel input[type=tel] { width: 100%; box-sizing: border-box; font-size: 16px; padding: 10px; border-radius: 8px; border: 1px solid #444; background: #111; color: #fff; }
+  #nums { list-style: none; padding: 0; margin: 6px 0 10px; }
+  #nums li { display: flex; justify-content: space-between; align-items: center; background: #111; border: 1px solid #333; border-radius: 8px; padding: 8px 10px; margin-bottom: 6px; font-size: 15px; }
+  #nums li button { background: #5a1d1d; color: #fff; border: 0; border-radius: 6px; padding: 6px 10px; cursor: pointer; }
+  #danceBtn { background: #6b3fa0; }
 </style>
 </head>
 <body>
@@ -62,8 +68,33 @@
       </div>
       <div class="row">
         <button id="resetBtn" type="button">Reset to defaults</button>
-        <button id="lockBtn" type="button">Lock</button>
       </div>
+
+      <h3>Dance mode</h3>
+      <div class="hint">Swings the arm between rest and 10° short of the press position for 15 seconds, with the lights chasing. It never presses the remote.</div>
+      <div class="row">
+        <button id="danceBtn" type="button">Dance</button>
+        <button id="stopDanceBtn" type="button">Stop</button>
+      </div>
+
+      <h3>Lights</h3>
+      <select id="lightSel">
+        <option value="0">Off</option>
+        <option value="1">On</option>
+        <option value="2">Blink</option>
+        <option value="3">Chase (one after another)</option>
+        <option value="4">Strobe</option>
+        <option value="5">Flash when the gate is pressed</option>
+      </select>
+      <div class="hint">Uses the chip's blue light, plus extra LEDs on pins D25 and D26 if you add them.</div>
+
+      <h3>Phone numbers allowed to call</h3>
+      <div class="hint">Calling the gate number from one of these opens the gate. Any other number is rejected.</div>
+      <ul id="nums"></ul>
+      <input id="newNum" type="tel" placeholder="e.g. 07700 900123" autocomplete="off">
+      <div class="row"><button id="addNumBtn" type="button">Add number</button></div>
+
+      <div class="row"><button id="lockBtn" type="button">Lock</button></div>
     </div>
     <div id="pmsg"></div>
   </div>
@@ -134,6 +165,10 @@
         else if (kind === 'cooldown') psay('Just pressed, wait a few seconds.', false);
         else if (kind === 'moved')   psay('Arm at ' + rest_[0] + '°');
         else if (kind === 'error')   psay(rest_.join(' '), false);
+        else if (kind === 'light')   { $('lightSel').value = rest_[0]; if (pmsg.textContent.startsWith('Changing')) psay('Lights updated ✓', true); }
+        else if (kind === 'dancing') psay('Dancing for 15 seconds 💃', true);
+        else if (kind === 'stopped') psay('Stopped');
+        else if (kind === 'nums')    { showNums(rest_.join(' ')); if (/^(Adding|Removing)/.test(pmsg.textContent)) psay('Numbers saved ✓', true); }
       }
       $('setLink').onclick = () => { panel.style.display = panel.style.display === 'block' ? 'none' : 'block'; };
       $('unlock').onclick = () => {
@@ -150,6 +185,27 @@
       $('testBtn').onclick = () => { psay('Testing…'); send(`test ${rest.value} ${press.value} ${hold.value}`); };
       $('saveBtn').onclick = () => { psay('Saving…'); send(`save ${rest.value} ${press.value} ${hold.value}`); };
       $('resetBtn').onclick = () => { if (confirm('Reset to 115° / 69° / 0.4 s?')) { psay('Resetting…'); send('reset'); } };
+      const pretty = n => n.startsWith('+44') ? '0' + n.slice(3) : n;
+      function showNums(list) {
+        const ul = $('nums'); ul.innerHTML = '';
+        const items = list.split(',').filter(Boolean);
+        if (!items.length) { ul.innerHTML = '<li>No numbers yet: phone calls won\'t open the gate.</li>'; return; }
+        for (const n of items) {
+          const li = document.createElement('li');
+          const span = document.createElement('span'); span.textContent = pretty(n);
+          const b = document.createElement('button'); b.type = 'button'; b.textContent = 'Remove';
+          b.onclick = () => { if (confirm('Remove ' + pretty(n) + '?')) { psay('Removing…'); send('delnum ' + n); } };
+          li.append(span, b); ul.append(li);
+        }
+      }
+      $('addNumBtn').onclick = () => {
+        const v = $('newNum').value.replace(/[^0-9+]/g, '');
+        if (v.replace(/\D/g, '').length < 10) { psay('Enter a full phone number', false); return; }
+        psay('Adding…'); send('addnum ' + v); $('newNum').value = '';
+      };
+      $('lightSel').onchange = () => { psay('Changing lights…'); send('light ' + $('lightSel').value); };
+      $('danceBtn').onclick = () => { psay('Starting dance…'); send('dance'); };
+      $('stopDanceBtn').onclick = () => send('stopdance');
       $('lockBtn').onclick = () => { code = ''; $('code').value = ''; $('cfgBox').style.display = 'none'; $('lockBox').style.display = 'block'; psay(''); };
     } catch (e) {
       dot.textContent = '';
