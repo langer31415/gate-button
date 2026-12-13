@@ -79,14 +79,15 @@
 
       <h3>Lights</h3>
       <select id="lightSel">
+        <option value="1">Status key</option>
         <option value="0">Off</option>
-        <option value="1">On</option>
-        <option value="2">Blink</option>
-        <option value="3">Chase (one after another)</option>
-        <option value="4">Strobe</option>
-        <option value="5">Flash when the gate is pressed</option>
       </select>
-      <div class="hint">Uses the chip's blue light, plus extra LEDs on pins D25 and D26 if you add them.</div>
+      <div class="hint">What the chip's blue light means:<br>
+        • <b>Fast flicker</b>: looking for Wi-Fi<br>
+        • <b>Two quick blinks every 2 seconds</b>: on Wi-Fi, but blocked from the gate service<br>
+        • <b>Steady on</b>: online and ready<br>
+        • <b>Very fast flashing</b>: just pressed the remote<br>
+        • <b>Chasing</b>: dance mode</div>
 
       <h3>Phone numbers allowed to call</h3>
       <div class="hint">Calling the gate number from one of these opens the gate. Any other number is rejected.</div>
