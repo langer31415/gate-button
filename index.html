@@ -111,30 +111,39 @@
     say('This link is incomplete. Ask for the full gate link.', false);
   } else {
     const channel = 'gp2/' + key, statusTopic = channel + '/status';
-    let waiting = null;
+    const API = 'https://eli-gate-call-relay.netlify.app/api/';
+    let waiting = null, since = Date.now() - 1000, pressId = '', cfgIds = new Set();
+    const post = (path, body) => fetch(API + path, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ k: key, ...body }) }).then(r => r.json());
     try {
-      const mod = await import('https://cdn.jsdelivr.net/npm/mqtt@5/dist/mqtt.esm.js');
-      const mqtt = mod.default || mod;
-      const client = mqtt.connect('wss://broker.hivemq.com:8884/mqtt', { reconnectPeriod: 3000, connectTimeout: 10000 });
+      async function poll() {
+        try {
+          const j = await fetch(API + 'status?k=' + key + '&since=' + since, { cache: 'no-store' }).then(r => r.json());
+          if (j.error) { dot.textContent = ''; say(j.error, false); return; }
+          dot.textContent = j.online ? '● Gate online' : '● Gate offline'; dot.className = j.online ? 'ok' : 'bad';
+          btn.disabled = !!waiting;
+          for (const r of j.replies || []) {
+            since = Math.max(since, r.t);
+            if (r.id && r.id === pressId && waiting && (r.msg === 'pressed' || r.msg === 'cooldown')) {
+              clearTimeout(waiting); waiting = null; pressId = '';
+              say(r.msg === 'pressed' ? 'Gate pressed ✓' : 'Just pressed, wait a few seconds.', r.msg === 'pressed');
+              setTimeout(() => { btn.disabled = false; }, 3000);
+            }
+            if (cfgIds.has(r.id)) onCfg(r.msg);
+          }
+        } catch (e) { dot.textContent = 'No connection, retrying…'; dot.className = 'bad'; }
+      }
+      poll();
+      let timer = setInterval(poll, 4000);
+      const fast = () => { clearInterval(timer); poll(); timer = setInterval(poll, 1000); setTimeout(() => { clearInterval(timer); timer = setInterval(poll, 4000); }, 15000); };
 
-      client.on('connect', () => { client.subscribe(statusTopic); btn.disabled = false; if (dot.textContent === 'Connecting…') dot.textContent = 'Checking gate…'; });
-      client.on('offline', () => { dot.textContent = 'No connection, retrying…'; dot.className = 'bad'; });
-      client.on('message', (topic, payload) => {
-        const m = payload.toString();
-        if (m === 'online')  { dot.textContent = '● Gate online';  dot.className = 'ok'; }
-        if (m === 'offline') { dot.textContent = '● Gate offline'; dot.className = 'bad'; }
-        if (m.startsWith('cfg ')) onCfg(m.slice(4));
-        if (waiting && (m === 'pressed' || m === 'cooldown')) {
-          clearTimeout(waiting); waiting = null;
-          say(m === 'pressed' ? 'Gate pressed ✓' : 'Just pressed, wait a few seconds.', m === 'pressed');
-          setTimeout(() => { btn.disabled = false; }, 3000);
-        }
-      });
-
-      btn.onclick = () => {
+      btn.onclick = async () => {
         btn.disabled = true; say('Pressing…');
-        client.publish(channel, 'press', { qos: 1 });
-        waiting = setTimeout(() => { waiting = null; say("No reply from the gate. Is it powered and online?", false); btn.disabled = false; }, 8000);
+        try {
+          const r = await post('press', {});
+          if (!r.ok) { say(r.msg || r.error || 'Could not reach the gate.', false); btn.disabled = false; return; }
+          pressId = r.id; fast();
+          waiting = setTimeout(() => { waiting = null; say("No reply from the gate. Is it powered and online?", false); btn.disabled = false; }, 12000);
+        } catch (e) { say('No connection. Check your signal.', false); btn.disabled = false; }
       };
 
       // ---------- settings (the board checks the code) ----------
@@ -144,10 +153,15 @@
       let code = '', cfgWait = null;
       const psay = (t, good) => { pmsg.textContent = t; pmsg.className = good === undefined ? '' : (good ? 'ok' : 'bad'); };
       const show = () => { $('rv').textContent = rest.value + '°'; $('pv').textContent = press.value + '°'; $('hv').textContent = (hold.value / 1000).toFixed(2) + ' s'; };
-      const send = cmd => {
-        client.publish(channel, 'cfg ' + code + ' ' + cmd, { qos: 1 });
+      const send = async cmd => {
         clearTimeout(cfgWait);
-        cfgWait = setTimeout(() => psay('No reply from the gate. Is it online?', false), 8000);
+        cfgWait = setTimeout(() => psay('No reply from the gate. Is it online?', false), 15000);
+        try {
+          const r = await post('cfg', { code, cmd });
+          if (r.id) cfgIds.add(r.id);
+          for (const m of r.replies || []) onCfg(m);
+          if (r.queued) fast(); else clearTimeout(cfgWait);
+        } catch (e) { psay('No connection. Check your signal.', false); }
       };
       function onCfg(m) {
         if (!code) return;
