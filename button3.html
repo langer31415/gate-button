@@ -1,0 +1,177 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<meta name="referrer" content="no-referrer">
+<title>Button 3</title>
+<style>
+  html { height: 100%; } body { margin: 0; }
+  body { padding: 24px 0; box-sizing: border-box; min-height: 100%; font-family: -apple-system, "Segoe UI", Roboto, sans-serif; background: #111; color: #eee;
+         display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 22px; }
+  .big { width: 64vmin; height: 64vmin; max-width: 270px; max-height: 270px; border-radius: 50%; border: 0; color: #fff; font-size: 30px; font-weight: 800;
+         letter-spacing: 1px; cursor: pointer; -webkit-tap-highlight-color: transparent; transition: transform .08s, box-shadow .08s; line-height: 1.15; }
+  #full { background: radial-gradient(circle at 35% 30%, #ff6b6b, #d00000 60%, #8a0000); box-shadow: 0 10px 0 #5c0000, 0 16px 36px rgba(0,0,0,.6); }
+  #part { width: 46vmin; height: 46vmin; max-width: 190px; max-height: 190px; font-size: 22px;
+          background: radial-gradient(circle at 35% 30%, #ffb35c, #e67e00 60%, #8a4b00); box-shadow: 0 8px 0 #5c3200, 0 14px 30px rgba(0,0,0,.6); }
+  .big:active { transform: translateY(7px); }
+  .big:disabled { filter: grayscale(.7) brightness(.7); cursor: default; }
+  #msg { min-height: 26px; font-size: 18px; text-align: center; padding: 0 20px; }
+  #dot { font-size: 14px; color: #999; }
+  .ok { color: #4cd17a; } .bad { color: #ff7b7b; }
+  .note { font-size: 13px; color: #888; max-width: 320px; text-align: center; line-height: 1.4; }
+  #setLink { background: none; border: 0; color: #777; font-size: 14px; text-decoration: underline; cursor: pointer; }
+  #panel { display: none; width: min(92vw, 360px); background: #1c1c1c; border: 1px solid #333; border-radius: 14px; padding: 16px 18px; box-sizing: border-box; }
+  #panel h2 { margin: 0 0 12px; font-size: 18px; }
+  #panel h3 { margin: 22px 0 6px; font-size: 16px; border-top: 1px solid #333; padding-top: 16px; }
+  #panel label { display: block; margin: 14px 0 4px; font-size: 14px; color: #bbb; }
+  #panel label b { color: #fff; float: right; }
+  #panel input[type=range] { width: 100%; }
+  #code { width: 100%; box-sizing: border-box; font-size: 22px; padding: 10px; border-radius: 8px; border: 1px solid #444; background: #111; color: #fff; letter-spacing: 6px; text-align: center; }
+  .row { display: flex; gap: 8px; margin-top: 14px; flex-wrap: wrap; }
+  .row button, #unlock { flex: 1; padding: 12px 8px; font-size: 15px; border-radius: 8px; border: 0; cursor: pointer; background: #333; color: #fff; }
+  #unlock { width: 100%; margin-top: 10px; }
+  .save { background: #1f7a3f !important; }
+  #pmsg { min-height: 20px; margin-top: 12px; font-size: 14px; text-align: center; }
+  .hint { font-size: 12px; color: #888; margin-top: 4px; }
+</style>
+</head>
+<body>
+  <div id="dot">Connecting…</div>
+  <button id="full" class="big" disabled>FULL<br>OPEN</button>
+  <button id="part" class="big" disabled>PARTIAL</button>
+  <div id="msg" role="status"></div>
+  <div class="note">Only press when you can see the gate and nobody is in its way.</div>
+  <button id="setLink" type="button">Settings</button>
+  <div id="panel">
+    <div id="lockBox">
+      <h2>Settings</h2>
+      <input id="code" type="password" inputmode="numeric" autocomplete="off" maxlength="8" placeholder="Code">
+      <button id="unlock" type="button">Unlock</button>
+    </div>
+    <div id="cfgBox" style="display:none">
+      <h2>Arm positions</h2>
+      <div class="hint">Moving a slider moves that arm there live, so you can see it. Save when it's right.</div>
+      <div id="arms"></div>
+      <div class="row"><button id="lockBtn" type="button">Lock</button></div>
+    </div>
+    <div id="pmsg"></div>
+  </div>
+
+<script type="module">
+  // The private key is in the link after the # (it is never sent to GitHub's servers).
+  const key = location.hash.replace(/^#/, '').trim();
+  const $ = id => document.getElementById(id);
+  const msg = $('msg'), dot = $('dot');
+  const say = (t, good) => { msg.textContent = t; msg.className = good === undefined ? '' : (good ? 'ok' : 'bad'); };
+  const ARMS = [['full', 'Full open (top button)'], ['part', 'Partial (bottom button)']];
+  const NAMES = { full: 'Full open', part: 'Partial' };
+
+  if (!/^[0-9a-f]{32}$/.test(key)) {
+    dot.textContent = '';
+    say('This link is incomplete. Ask for the full Button 3 link.', false);
+  } else {
+    const API = 'https://eli-gate-call-relay.netlify.app/api/b3/';
+    let since = Date.now() - 1000, waiting = null, pressId = '', pressWhich = '', online = false;
+    const cfgIds = new Set();
+    const post = (path, body) => fetch(API + path, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ k: key, ...body }) }).then(r => r.json());
+    const setBtns = () => { $('full').disabled = $('part').disabled = !!waiting; };
+
+    async function poll() {
+      try {
+        const j = await fetch(API + 'status?k=' + key + '&since=' + since, { cache: 'no-store' }).then(r => r.json());
+        if (j.error) { dot.textContent = ''; say(j.error, false); return; }
+        online = j.online;
+        dot.textContent = j.online ? '● Button 3 online' : '● Button 3 offline'; dot.className = j.online ? 'ok' : 'bad';
+        setBtns();
+        for (const r of j.replies || []) {
+          since = Math.max(since, r.t);
+          if (r.id && r.id === pressId && waiting) {
+            clearTimeout(waiting); waiting = null; pressId = '';
+            const good = r.msg === 'pressed';
+            say(good ? NAMES[pressWhich] + ' pressed ✓' : r.msg === 'busy' ? 'The other arm is moving, try again.' : 'Just pressed, wait a few seconds.', good);
+            setTimeout(setBtns, 3000);
+          }
+          if (cfgIds.has(r.id)) onCfg(r.msg);
+        }
+      } catch (e) { dot.textContent = 'No connection, retrying…'; dot.className = 'bad'; }
+    }
+    poll();
+    let timer = setInterval(poll, 4000);
+    const fast = () => { clearInterval(timer); poll(); timer = setInterval(poll, 1000); setTimeout(() => { clearInterval(timer); timer = setInterval(poll, 4000); }, 15000); };
+
+    async function press(which) {
+      waiting = true; setBtns(); say('Pressing ' + NAMES[which].toLowerCase() + '…');
+      try {
+        const r = await post('press', { b: which });
+        if (!r.ok) { waiting = null; setBtns(); say(r.msg || r.error || 'Could not reach Button 3.', false); return; }
+        pressId = r.id; pressWhich = which; fast();
+        waiting = setTimeout(() => { waiting = null; setBtns(); say('No reply from Button 3. Is it powered and online?', false); }, 12000);
+      } catch (e) { waiting = null; setBtns(); say('No connection. Check your signal.', false); }
+    }
+    $('full').onclick = () => press('full');
+    $('part').onclick = () => press('part');
+
+    // ---------- settings ----------
+    const panel = $('panel'), pmsg = $('pmsg');
+    let code = '', cfgWait = null;
+    const psay = (t, good) => { pmsg.textContent = t; pmsg.className = good === undefined ? '' : (good ? 'ok' : 'bad'); };
+    const sl = {};
+    for (const [k, title] of ARMS) {
+      const box = document.createElement('div');
+      box.innerHTML = `<h3>${title}</h3>
+        <label>Rest (arm up) <b id="${k}_rv"></b></label><input id="${k}_r" type="range" min="0" max="180" step="1">
+        <label>Press (arm down) <b id="${k}_pv"></b></label><input id="${k}_p" type="range" min="0" max="180" step="1">
+        <div class="row"><button type="button" id="${k}_test">Test press</button><button type="button" class="save" id="${k}_save">Save</button><button type="button" id="${k}_reset">Reset</button></div>`;
+      $('arms').append(box);
+      sl[k] = { r: box.querySelector(`#${k}_r`), p: box.querySelector(`#${k}_p`) };
+    }
+    const show = () => { for (const [k] of ARMS) { $(k + '_rv').textContent = sl[k].r.value + '°'; $(k + '_pv').textContent = sl[k].p.value + '°'; } };
+    const send = async cmd => {
+      clearTimeout(cfgWait);
+      cfgWait = setTimeout(() => psay('No reply from Button 3. Is it online?', false), 15000);
+      try {
+        const r = await post('cfg', { code, cmd });
+        if (r.id) cfgIds.add(r.id);
+        for (const m of r.replies || []) onCfg(m);
+        if (r.queued) fast(); else clearTimeout(cfgWait);
+      } catch (e) { psay('No connection. Check your signal.', false); }
+    };
+    function onCfg(m) {
+      if (!code) return;
+      clearTimeout(cfgWait);
+      const [kind, ...a] = m.split(' ');
+      if (kind === 'values') {        // values full <rest> <press> part <rest> <press>
+        for (let i = 0; i + 2 < a.length; i += 3) if (sl[a[i]]) { sl[a[i]].r.value = a[i + 1]; sl[a[i]].p.value = a[i + 2]; }
+        show();
+        $('lockBox').style.display = 'none'; $('cfgBox').style.display = 'block';
+        if (!pmsg.textContent || pmsg.textContent === 'Checking…') psay('Unlocked', true);
+      }
+      else if (kind === 'badcode')  { code = ''; psay('Wrong code', false); }
+      else if (kind === 'locked')   { code = ''; psay('Too many wrong codes. Try again in 10 minutes.', false); }
+      else if (kind === 'saved')    psay(NAMES[a[0]] + ' saved ✓', true);
+      else if (kind === 'tested')   psay(NAMES[a[0]] + ': test press done', true);
+      else if (kind === 'cooldown') psay('Just pressed, wait a few seconds.', false);
+      else if (kind === 'busy')     psay('The other arm is moving, try again.', false);
+      else if (kind === 'moved')    psay(NAMES[a[0]] + ' arm at ' + a[1] + '°');
+      else if (kind === 'error')    psay(a.join(' '), false);
+    }
+    $('setLink').onclick = () => { panel.style.display = panel.style.display === 'block' ? 'none' : 'block'; };
+    $('unlock').onclick = () => {
+      const c = $('code').value.trim();
+      if (!/^\d{1,8}$/.test(c)) { psay('Enter the code', false); return; }
+      code = c; psay('Checking…'); send('get');
+    };
+    $('code').addEventListener('keydown', e => { if (e.key === 'Enter') $('unlock').click(); });
+    for (const [k] of ARMS) {
+      for (const el of [sl[k].r, sl[k].p]) { el.oninput = show; el.onchange = () => send(`move ${k} ${el.value}`); }
+      $(k + '_test').onclick = () => { psay('Testing…'); send(`test ${k} ${sl[k].r.value} ${sl[k].p.value}`); };
+      $(k + '_save').onclick = () => { psay('Saving…'); send(`save ${k} ${sl[k].r.value} ${sl[k].p.value}`); };
+      $(k + '_reset').onclick = () => { if (confirm('Reset ' + NAMES[k].toLowerCase() + ' to 115° / 69°?')) { psay('Resetting…'); send(`reset ${k}`); } };
+    }
+    $('lockBtn').onclick = () => { code = ''; $('code').value = ''; $('cfgBox').style.display = 'none'; $('lockBox').style.display = 'block'; psay(''); };
+  }
+</script>
+</body>
+</html>
