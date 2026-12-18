@@ -54,6 +54,9 @@
       <h2>Arm positions</h2>
       <div class="hint">Moving a slider moves that arm there live, so you can see it. Save when it's right.</div>
       <div id="arms"></div>
+      <h3>Dance mode</h3>
+      <div class="hint">The two arms take turns swinging for 15 seconds, one down while the other comes up. Each stops 10° short of the button, so it never presses the remote.</div>
+      <div class="row"><button type="button" id="danceBtn" style="background:#6b3fa0">Dance</button><button type="button" id="stopDanceBtn">Stop</button></div>
       <div class="row"><button id="lockBtn" type="button">Lock</button></div>
     </div>
     <div id="pmsg"></div>
@@ -156,6 +159,8 @@
       else if (kind === 'busy')     psay('The other arm is moving, try again.', false);
       else if (kind === 'moved')    psay(NAMES[a[0]] + ' arm at ' + a[1] + '°');
       else if (kind === 'error')    psay(a.join(' '), false);
+      else if (kind === 'dancing')  psay('Dancing for 15 seconds 💃', true);
+      else if (kind === 'stopped')  psay('Stopped');
     }
     $('setLink').onclick = () => { panel.style.display = panel.style.display === 'block' ? 'none' : 'block'; };
     $('unlock').onclick = () => {
@@ -170,6 +175,8 @@
       $(k + '_save').onclick = () => { psay('Saving…'); send(`save ${k} ${sl[k].r.value} ${sl[k].p.value}`); };
       $(k + '_reset').onclick = () => { if (confirm('Reset ' + NAMES[k].toLowerCase() + ' to 115° / 69°?')) { psay('Resetting…'); send(`reset ${k}`); } };
     }
+    $('danceBtn').onclick = () => { psay('Starting dance…'); send('dance'); };
+    $('stopDanceBtn').onclick = () => send('stopdance');
     $('lockBtn').onclick = () => { code = ''; $('code').value = ''; $('cfgBox').style.display = 'none'; $('lockBox').style.display = 'block'; psay(''); };
   }
 </script>
