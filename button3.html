@@ -64,6 +64,7 @@
       <input id="phName" type="text" placeholder="Name (as saved in the gate phone)" autocomplete="off" maxlength="40">
       <div class="row"><button type="button" class="save" id="phAdd">Add phone</button></div>
       <h3>Arm positions</h3>
+      <div class="hint">The white dashed needle is where the chip last moved that arm. (The servo can't report its own position, so this is the last angle it was told to go to.) To fit an arm: tap Centre arm, wait for it to stop, then push the arm on so it sits about halfway between up and pressing, and tighten it. Then fine-tune with the sliders.</div>
       <div class="hint">Moving a slider moves that arm there live, so you can see it. Save when it's right.</div>
       <div id="arms"></div>
       <h3>Dance mode</h3>
@@ -136,12 +137,12 @@
     for (const [k, title] of ARMS) {
       const box = document.createElement('div');
       box.innerHTML = `<h3>${title}</h3>
-        <svg id="${k}_g" class="gauge" viewBox="0 0 220 122" aria-hidden="true"><path d="M20 110 A90 90 0 0 1 200 110" fill="none" stroke="#333" stroke-width="10"/><text x="14" y="121" fill="#777" font-size="10">0°</text><text x="104" y="14" fill="#777" font-size="10">90°</text><text x="190" y="121" fill="#777" font-size="10">180°</text><line class="gR" x1="110" y1="110" x2="110" y2="30" stroke="#4cd17a" stroke-width="7" stroke-linecap="round"/><line class="gP" x1="110" y1="110" x2="110" y2="30" stroke="#ff5a5a" stroke-width="7" stroke-linecap="round"/><circle cx="110" cy="110" r="9" fill="#888"/></svg>
-        <div class="gkey"><span style="color:#4cd17a">■ Rest (up)</span> <span style="color:#ff5a5a">■ Press (down)</span></div>
+        <svg id="${k}_g" class="gauge" viewBox="0 0 220 122" aria-hidden="true"><path d="M20 110 A90 90 0 0 1 200 110" fill="none" stroke="#333" stroke-width="10"/><text x="14" y="121" fill="#777" font-size="10">0°</text><text x="104" y="14" fill="#777" font-size="10">90°</text><text x="190" y="121" fill="#777" font-size="10">180°</text><line class="gR" x1="110" y1="110" x2="110" y2="30" stroke="#4cd17a" stroke-width="7" stroke-linecap="round"/><line class="gP" x1="110" y1="110" x2="110" y2="30" stroke="#ff5a5a" stroke-width="7" stroke-linecap="round"/><line class="gN" x1="110" y1="110" x2="110" y2="30" stroke="#fff" stroke-width="3" stroke-dasharray="6 4" stroke-linecap="round" visibility="hidden"/><circle cx="110" cy="110" r="9" fill="#888"/></svg>
+        <div class="gkey"><span style="color:#4cd17a">■ Rest (up)</span> <span style="color:#ff5a5a">■ Press (down)</span> <span>┅ Arm now: <b id="${k}_nv">?</b></span></div>
         <label>Rest (arm up) <b id="${k}_rv"></b></label><input id="${k}_r" type="range" min="0" max="180" step="1">
         <label>Press (arm down) <b id="${k}_pv"></b></label><input id="${k}_p" type="range" min="0" max="180" step="1">
         <div class="row"><button type="button" id="${k}_test">Test press</button><button type="button" class="save" id="${k}_save">Save</button><button type="button" id="${k}_reset">Reset</button></div>
-        <div class="row"><button type="button" id="${k}_inv">Invert angles: Off</button></div>`;
+        <div class="row"><button type="button" id="${k}_inv">Invert angles: Off</button><button type="button" id="${k}_ctr">Centre arm (90°)</button></div>`;
       $('arms').append(box);
       sl[k] = { r: box.querySelector(`#${k}_r`), p: box.querySelector(`#${k}_p`) };
     }
@@ -152,7 +153,9 @@
     const invLabel = () => { for (const [k] of ARMS) { const b = $(k + '_inv'); b.textContent = 'Invert angles: ' + (inv[k] ? 'On' : 'Off'); b.style.background = inv[k] ? '#1f5a7a' : ''; } };
     // Gauge: each needle points at its angle as shown on this page (0° left, 90° up, 180° right)
     const needle = (ln, d) => { const a = Number(d) * Math.PI / 180; ln.setAttribute('x2', (110 - 80 * Math.cos(a)).toFixed(1)); ln.setAttribute('y2', (110 - 80 * Math.sin(a)).toFixed(1)); };
-    const show = () => { for (const [k] of ARMS) { $(k + '_rv').textContent = sl[k].r.value + '°'; $(k + '_pv').textContent = sl[k].p.value + '°'; const g = $(k + '_g'); needle(g.querySelector('.gR'), sl[k].r.value); needle(g.querySelector('.gP'), sl[k].p.value); } };
+    const now = { full: null, part: null }, savedRest = { full: null, part: null };   // real angles: where each arm was last sent, and its saved rest
+    const show = () => { for (const [k] of ARMS) { const gn = $(k + '_g').querySelector('.gN'); if (now[k] === null) { gn.setAttribute('visibility', 'hidden'); $(k + '_nv').textContent = '?'; } else { gn.setAttribute('visibility', 'visible'); needle(gn, cv(k, now[k])); $(k + '_nv').textContent = cv(k, now[k]) + '°'; } }
+      for (const [k] of ARMS) { $(k + '_rv').textContent = sl[k].r.value + '°'; $(k + '_pv').textContent = sl[k].p.value + '°'; const g = $(k + '_g'); needle(g.querySelector('.gR'), sl[k].r.value); needle(g.querySelector('.gP'), sl[k].p.value); } };
     const send = async cmd => {
       clearTimeout(cfgWait);
       cfgWait = setTimeout(() => psay('No reply from Button 3. Is it online?', false), 15000);
@@ -163,10 +166,12 @@
         if (r.queued) fast(); else clearTimeout(cfgWait);
       } catch (e) { psay('No connection. Check your signal.', false); }
     };
+    let lastSaved = null;   // after a save or reset the chip moves that arm to its (new) rest
     function onCfg(m) {
       if (!code) return;
       clearTimeout(cfgWait);
       const [kind, ...a] = m.split(' ');
+      const wasSaved = lastSaved; lastSaved = kind === 'saved' ? a[0] : null;
       if (kind === 'phones') {
         let list = []; try { list = JSON.parse(a.join(' ')); } catch (e) {}
         const box = $('phList'); box.textContent = '';
@@ -183,7 +188,7 @@
         if (!pmsg.textContent || pmsg.textContent === 'Checking…' || /…$/.test(pmsg.textContent)) psay('Phone list up to date ✓', true);
       }
       else if (kind === 'values') {        // values full <rest> <press> part <rest> <press>
-        for (let i = 0; i + 2 < a.length; i += 3) if (sl[a[i]]) { sl[a[i]].r.value = cv(a[i], a[i + 1]); sl[a[i]].p.value = cv(a[i], a[i + 2]); }
+        for (let i = 0; i + 2 < a.length; i += 3) if (sl[a[i]]) { savedRest[a[i]] = Number(a[i + 1]); if (now[a[i]] === null || a[i] === wasSaved) now[a[i]] = Number(a[i + 1]); sl[a[i]].r.value = cv(a[i], a[i + 1]); sl[a[i]].p.value = cv(a[i], a[i + 2]); }
         show();
         $('lockBox').style.display = 'none'; $('cfgBox').style.display = 'block';
         if (!pmsg.textContent || pmsg.textContent === 'Checking…') psay('Unlocked', true);
@@ -191,10 +196,10 @@
       else if (kind === 'badcode')  { code = ''; psay('Wrong code', false); }
       else if (kind === 'locked')   { code = ''; psay('Too many wrong codes. Try again in 10 minutes.', false); }
       else if (kind === 'saved')    psay(NAMES[a[0]] + ' saved ✓', true);
-      else if (kind === 'tested')   psay(NAMES[a[0]] + ': test press done', true);
+      else if (kind === 'tested')   { if (a[0] in now) { now[a[0]] = savedRest[a[0]]; show(); } psay(NAMES[a[0]] + ': test press done', true); }
       else if (kind === 'cooldown') psay('Just pressed, wait a few seconds.', false);
       else if (kind === 'busy')     psay('The other arm is moving, try again.', false);
-      else if (kind === 'moved')    psay(NAMES[a[0]] + ' arm at ' + cv(a[0], a[1]) + '°');
+      else if (kind === 'moved')    { if (a[0] in now) { now[a[0]] = Number(a[1]); show(); } psay(NAMES[a[0]] + ' arm at ' + cv(a[0], a[1]) + '°'); }
       else if (kind === 'error')    psay(a.join(' '), false);
       else if (kind === 'dancing')  psay('Dancing for 15 seconds 💃', true);
       else if (kind === 'stopped')  psay('Stopped');
@@ -216,6 +221,7 @@
         sl[k].r.value = 180 - sl[k].r.value; sl[k].p.value = 180 - sl[k].p.value;   // same arm position, numbers flipped
         invLabel(); show(); psay(NAMES[k] + ': angles ' + (inv[k] ? 'inverted' : 'normal'));
       };
+      $(k + '_ctr').onclick = () => { psay('Moving ' + NAMES[k].toLowerCase() + ' arm to 90°…'); send(`move ${k} 90`); };
       $(k + '_reset').onclick = () => { if (confirm('Reset ' + NAMES[k].toLowerCase() + ' to ' + cv(k, 115) + '° / ' + cv(k, 69) + '°?')) { psay('Resetting…'); send(`reset ${k}`); } };
     }
     invLabel(); show();
