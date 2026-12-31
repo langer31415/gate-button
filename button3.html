@@ -35,6 +35,10 @@
   .save { background: #1f7a3f !important; }
   #pmsg { min-height: 20px; margin-top: 12px; font-size: 14px; text-align: center; }
   .hint { font-size: 12px; color: #888; margin-top: 4px; }
+  .ph { display: flex; align-items: center; gap: 8px; padding: 8px 0; border-bottom: 1px solid #2a2a2a; font-size: 14px; }
+  .ph span { flex: 1; } .ph small { color: #888; display: block; }
+  .ph button { padding: 6px 10px; border-radius: 6px; border: 0; background: #5a1f1f; color: #fff; cursor: pointer; }
+  #panel input[type=tel], #panel input[type=text] { width: 100%; box-sizing: border-box; font-size: 16px; padding: 10px; margin-top: 8px; border-radius: 8px; border: 1px solid #444; background: #111; color: #fff; }
 </style>
 </head>
 <body>
@@ -51,7 +55,13 @@
       <button id="unlock" type="button">Unlock</button>
     </div>
     <div id="cfgBox" style="display:none">
-      <h2>Arm positions</h2>
+      <h2>Approved phones</h2>
+      <div class="hint">Calls from these numbers open the gate fully; texts open it partially. Everyone else is ignored. The name must match how the person is saved in the gate phone's contacts.</div>
+      <div id="phList"></div>
+      <input id="phNum" type="tel" placeholder="Phone number, e.g. 07700 900123" autocomplete="off">
+      <input id="phName" type="text" placeholder="Name (as saved in the gate phone)" autocomplete="off" maxlength="40">
+      <div class="row"><button type="button" class="save" id="phAdd">Add phone</button></div>
+      <h3>Arm positions</h3>
       <div class="hint">Moving a slider moves that arm there live, so you can see it. Save when it's right.</div>
       <div id="arms"></div>
       <h3>Dance mode</h3>
@@ -145,7 +155,22 @@
       if (!code) return;
       clearTimeout(cfgWait);
       const [kind, ...a] = m.split(' ');
-      if (kind === 'values') {        // values full <rest> <press> part <rest> <press>
+      if (kind === 'phones') {
+        let list = []; try { list = JSON.parse(a.join(' ')); } catch (e) {}
+        const box = $('phList'); box.textContent = '';
+        for (const p of list) {
+          const row = document.createElement('div'); row.className = 'ph';
+          const t = document.createElement('span'); t.textContent = p.name || '(no name)';
+          const sm = document.createElement('small'); sm.textContent = p.n.replace(/^\+44/, '0'); t.append(sm);
+          const b = document.createElement('button'); b.type = 'button'; b.textContent = 'Remove';
+          b.onclick = () => { if (confirm('Remove ' + (p.name || p.n) + '?')) { psay('Removing…'); send('delphone ' + p.n); } };
+          row.append(t, b); box.append(row);
+        }
+        if (!list.length) box.textContent = 'No phones approved yet.';
+        $('lockBox').style.display = 'none'; $('cfgBox').style.display = 'block';
+        if (!pmsg.textContent || pmsg.textContent === 'Checking…' || /…$/.test(pmsg.textContent)) psay('Phone list up to date ✓', true);
+      }
+      else if (kind === 'values') {        // values full <rest> <press> part <rest> <press>
         for (let i = 0; i + 2 < a.length; i += 3) if (sl[a[i]]) { sl[a[i]].r.value = a[i + 1]; sl[a[i]].p.value = a[i + 2]; }
         show();
         $('lockBox').style.display = 'none'; $('cfgBox').style.display = 'block';
@@ -175,6 +200,12 @@
       $(k + '_save').onclick = () => { psay('Saving…'); send(`save ${k} ${sl[k].r.value} ${sl[k].p.value}`); };
       $(k + '_reset').onclick = () => { if (confirm('Reset ' + NAMES[k].toLowerCase() + ' to 115° / 69°?')) { psay('Resetting…'); send(`reset ${k}`); } };
     }
+    $('phAdd').onclick = () => {
+      const n = $('phNum').value.replace(/[^\d+]/g, ''), nm = $('phName').value.trim().replace(/\s+/g, ' ');
+      if (n.replace(/\D/g, '').length < 10) { psay('Enter the full phone number', false); return; }
+      psay('Adding…'); send(('addphone ' + n + ' ' + nm).trim());
+      $('phNum').value = ''; $('phName').value = '';
+    };
     $('danceBtn').onclick = () => { psay('Starting dance…'); send('dance'); };
     $('stopDanceBtn').onclick = () => send('stopdance');
     $('lockBtn').onclick = () => { code = ''; $('code').value = ''; $('cfgBox').style.display = 'none'; $('lockBox').style.display = 'block'; psay(''); };
