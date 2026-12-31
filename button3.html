@@ -142,15 +142,15 @@
         <label>Rest (arm up) <b id="${k}_rv"></b></label><input id="${k}_r" type="range" min="0" max="180" step="1">
         <label>Press (arm down) <b id="${k}_pv"></b></label><input id="${k}_p" type="range" min="0" max="180" step="1">
         <div class="row"><button type="button" id="${k}_test">Test press</button><button type="button" class="save" id="${k}_save">Save</button><button type="button" id="${k}_reset">Reset</button></div>
-        <div class="row"><button type="button" id="${k}_inv">Invert angles: Off</button><button type="button" id="${k}_ctr">Centre arm (90°)</button></div>`;
+        <div class="row"><button type="button" id="${k}_inv">Flip direction ⇄</button><button type="button" id="${k}_ctr">Centre arm (90°)</button></div>`;
       $('arms').append(box);
       sl[k] = { r: box.querySelector(`#${k}_r`), p: box.querySelector(`#${k}_p`) };
     }
-    // Invert angles: only changes how angles are shown on this page (180 - angle). The chip always gets the real angle.
+    // Flip direction: mirrors this arm's saved rest and press angles (180 - angle) so it swings the other way round.
     let inv = { full: false, part: false };
-    try { inv = { ...inv, ...JSON.parse(localStorage.getItem('b3inv') || '{}') }; } catch (e) {}
+    try { localStorage.removeItem('b3inv'); } catch (e) {}   // old display-only setting, no longer used
     const cv = (k, v) => inv[k] ? 180 - Number(v) : Number(v);
-    const invLabel = () => { for (const [k] of ARMS) { const b = $(k + '_inv'); b.textContent = 'Invert angles: ' + (inv[k] ? 'On' : 'Off'); b.style.background = inv[k] ? '#1f5a7a' : ''; } };
+    const invLabel = () => {};
     // Gauge: each needle points at its angle as shown on this page (0° left, 90° up, 180° right)
     const needle = (ln, d) => { const a = Number(d) * Math.PI / 180; ln.setAttribute('x2', (110 - 80 * Math.cos(a)).toFixed(1)); ln.setAttribute('y2', (110 - 80 * Math.sin(a)).toFixed(1)); };
     const now = { full: null, part: null }, savedRest = { full: null, part: null };   // real angles: where each arm was last sent, and its saved rest
@@ -216,10 +216,10 @@
       $(k + '_test').onclick = () => { psay('Testing…'); send(`test ${k} ${cv(k, sl[k].r.value)} ${cv(k, sl[k].p.value)}`); };
       $(k + '_save').onclick = () => { psay('Saving…'); send(`save ${k} ${cv(k, sl[k].r.value)} ${cv(k, sl[k].p.value)}`); };
       $(k + '_inv').onclick = () => {
-        inv[k] = !inv[k];
-        try { localStorage.setItem('b3inv', JSON.stringify(inv)); } catch (e) {}
-        sl[k].r.value = 180 - sl[k].r.value; sl[k].p.value = 180 - sl[k].p.value;   // same arm position, numbers flipped
-        invLabel(); show(); psay(NAMES[k] + ': angles ' + (inv[k] ? 'inverted' : 'normal'));
+        const r = 180 - Number(sl[k].r.value), p = 180 - Number(sl[k].p.value);
+        if (!confirm('Flip ' + NAMES[k].toLowerCase() + ' so it swings the other way?\nRest ' + sl[k].r.value + '° → ' + r + '°, press ' + sl[k].p.value + '° → ' + p + '°.\nThe arm will move now.')) return;
+        sl[k].r.value = r; sl[k].p.value = p; show();
+        psay('Flipping ' + NAMES[k].toLowerCase() + '…'); send(`save ${k} ${r} ${p}`);
       };
       $(k + '_ctr').onclick = () => { psay('Moving ' + NAMES[k].toLowerCase() + ' arm to 90°…'); send(`move ${k} 90`); };
       $(k + '_reset').onclick = () => { if (confirm('Reset ' + NAMES[k].toLowerCase() + ' to ' + cv(k, 115) + '° / ' + cv(k, 69) + '°?')) { psay('Resetting…'); send(`reset ${k}`); } };
